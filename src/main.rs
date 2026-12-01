@@ -1,4 +1,4 @@
-//! DDNS Firewall Synchronizer v2.4.0
+//! DDNS Firewall Synchronizer v2.4.1
 //!
 //! Ultra-lightweight, production-grade DDNS-based iptables firewall manager.
 //! Designed for 24/7 critical servers - zero SSH access loss guaranteed.
@@ -82,6 +82,8 @@ const NFT_CHAIN: &str = "input";
 const NFT_PROBE_TABLE: &str = "ddnsfw_probe";
 
 const LOCK_PATH: &str = "/etc/ddnsfw/.lock";
+/// Optional file: `iptables`, `nftables` or `auto` (default) to force the firewall backend.
+const BACKEND_PATH: &str = "/etc/ddnsfw/backend";
 
 // ============================================================================
 // Cache Structure (Crash Recovery)
@@ -1109,7 +1111,20 @@ fn iptables_ddns_state(bin: &str) -> Option<bool> {
 
 /// nft: another base chain on the input hook with `policy drop` (ufw/firewalld/nftables.conf).
 fn nft_default_deny(ruleset: &str) -> bool {
-    ruleset.lines().any(|l| l.contains("hook input") && l.contains("policy drop"))
+    ruleset.lines().any(|l| {
+        (l.contains("hook input") && l.contains("policy drop"))
+            // firewalld keeps `policy accept` but rejects everything not opened in a zone
+            || (l.trim_start().starts_with("table ") && l.contains("firewalld"))
+    })
+}
+
+/// Parses the optional backend override file. None = automatic selection.
+fn parse_backend_override(text: &str) -> Option<Choice> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "iptables" => Some(Choice::Iptables),
+        "nft" | "nftables" => Some(Choice::Nft),
+        _ => None,
+    }
 }
 
 /// iptables: INPUT policy DROP, or a catch-all `-A INPUT -j DROP|REJECT`.
@@ -1187,6 +1202,44 @@ fn select_backend() -> Option<Backend> {
     let nft = find_nft();
     let nft_table = nft.map(nft_table_exists).unwrap_or(false);
     let ipt_state = ipt.and_then(iptables_ddns_state);
+
+    // Administrator override (/etc/ddnsfw/backend). Never switches away from a backend
+    // that still holds DDNS-FW rules - stale rules there would keep enforcing old IPs.
+    let forced = fs::read_to_string(BACKEND_PATH).ok().and_then(|t| parse_backend_override(&t));
+    match forced {
+        Some(Choice::Iptables) => {
+            if nft_table {
+                eprintln!("[ddnsfw] ERROR: {} forces iptables but nft table ip {} still exists. Remove it first (see README).", BACKEND_PATH, NFT_TABLE);
+                return None;
+            }
+            if ipt.is_none() {
+                eprintln!("[ddnsfw] ERROR: {} forces iptables but iptables was not found", BACKEND_PATH);
+            }
+            return ipt.map(Backend::Iptables);
+        }
+        Some(Choice::Nft) => {
+            if ipt_state == Some(true) {
+                eprintln!("[ddnsfw] ERROR: {} forces nftables but iptables chain {} still exists. Remove the iptables chain first (see README).", BACKEND_PATH, CHAIN_NAME);
+                return None;
+            }
+            if ipt_state.is_none() && ipt.is_some() {
+                eprintln!("[ddnsfw] WARN: iptables state unreadable; {} explicitly selects nftables, continuing", BACKEND_PATH);
+            }
+            if nft.is_none() {
+                eprintln!("[ddnsfw] ERROR: {} forces nftables but nft was not found", BACKEND_PATH);
+            }
+            return nft.map(Backend::Nft);
+        }
+        None => {}
+    }
+
+    // iptables is present but its state cannot be read and no nft table exists yet:
+    // an existing iptables install could be hiding here. Do nothing rather than risk
+    // creating a second backend next to stale DROP rules.
+    if ipt.is_some() && ipt_state.is_none() && !nft_table {
+        eprintln!("[ddnsfw] ERROR: Cannot read iptables state - refusing to choose a backend. Existing rules are untouched; fix iptables or set the backend in {}.", BACKEND_PATH);
+        return None;
+    }
 
     if nft_table && ipt_state == Some(true) {
         eprintln!(
@@ -2410,6 +2463,21 @@ mod tests {
         assert!(iptables_default_deny("-P INPUT ACCEPT\n-A INPUT -j REJECT --reject-with icmp-host-prohibited\n"));
         assert!(iptables_default_deny("-P INPUT ACCEPT\n-A INPUT -j DROP\n"));
         assert!(!iptables_default_deny("-P INPUT ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -j DROP\n-A INPUT -i lo -j ACCEPT\n"));
+    }
+
+    #[test]
+    fn backend_override_parsing() {
+        assert_eq!(parse_backend_override("iptables\n"), Some(Choice::Iptables));
+        assert_eq!(parse_backend_override(" NFTables "), Some(Choice::Nft));
+        assert_eq!(parse_backend_override("nft"), Some(Choice::Nft));
+        assert_eq!(parse_backend_override("auto"), None);
+        assert_eq!(parse_backend_override(""), None);
+    }
+
+    #[test]
+    fn firewalld_counts_as_default_deny() {
+        assert!(nft_default_deny("table inet firewalld {\n\tchain filter_INPUT {\n"));
+        assert!(!nft_default_deny("table ip ddnsfw {\n\tchain input {\n"));
     }
 
     const NFT_SAMPLE: &str = "table ip ddnsfw {\n\

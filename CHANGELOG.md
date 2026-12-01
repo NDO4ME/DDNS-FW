@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.1
+
+### Fixed
+- Backend selection refuses to run (rules untouched) when iptables is installed but its state cannot be read, instead of falling through to nftables next to stale iptables DROP rules.
+- firewalld is detected as a default-deny firewall, so fresh hosts using it keep the iptables backend.
+- Update command downloads to a temporary file with `curl -f` and installs it only on success; a failed download can no longer overwrite the binary.
+- Release workflow: distinguishes "tag does not exist" from API errors and only ever replaces a leftover *draft* release, never a published one.
+
+### Added
+- Optional `/etc/ddnsfw/backend` file (`iptables`, `nftables` or `auto`) to force the firewall backend.
+
 ## 2.4.0
 
 ### Added

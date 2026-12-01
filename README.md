@@ -27,10 +27,10 @@ Automatically updates firewall rules based on dynamic DNS hostnames. Designed fo
 
 | Architecture | Binary | Size | Target Systems |
 |-------------|--------|------|----------------|
-| x86_64 | `ddnsfw-v2.4.0-linux-x86_64` | ~1.9 MB | Most servers, VPS, cloud instances |
-| ARM64 | `ddnsfw-v2.4.0-linux-aarch64` | ~1.6 MB | AWS Graviton, Oracle ARM, Apple Silicon VMs |
-| ARMv7 | `ddnsfw-v2.4.0-linux-armv7` | ~1.3 MB | Raspberry Pi, embedded systems |
-| i686 | `ddnsfw-v2.4.0-linux-i686` | ~1.5 MB | Legacy 32-bit systems |
+| x86_64 | `ddnsfw-v2.4.1-linux-x86_64` | ~1.9 MB | Most servers, VPS, cloud instances |
+| ARM64 | `ddnsfw-v2.4.1-linux-aarch64` | ~1.6 MB | AWS Graviton, Oracle ARM, Apple Silicon VMs |
+| ARMv7 | `ddnsfw-v2.4.1-linux-armv7` | ~1.3 MB | Raspberry Pi, embedded systems |
+| i686 | `ddnsfw-v2.4.1-linux-i686` | ~1.5 MB | Legacy 32-bit systems |
 
 All binaries are statically linked (musl libc) with zero external dependencies.
 
@@ -44,7 +44,7 @@ binaries plus a `SHA256SUMS` file. `ddnsfw-linux-<arch>` always points to the la
 ### Quick Install (x86_64)
 
 ```bash
-wget https://github.com/NDO4ME/DDNS-FW/releases/latest/download/ddnsfw-linux-x86_64 -O ddnsfw
+wget -q https://github.com/NDO4ME/DDNS-FW/releases/latest/download/ddnsfw-linux-x86_64 -O ddnsfw
 chmod +x ddnsfw
 sudo ./ddnsfw
 ```
@@ -52,7 +52,7 @@ sudo ./ddnsfw
 ### Update (x86_64)
 
 ```bash
-curl -sL https://github.com/NDO4ME/DDNS-FW/releases/latest/download/ddnsfw-linux-x86_64 -o /etc/ddnsfw/run && chmod 700 /etc/ddnsfw/run && systemctl restart ddnsfw.timer && systemctl start ddnsfw.service
+t=$(mktemp) && curl -fsSL https://github.com/NDO4ME/DDNS-FW/releases/latest/download/ddnsfw-linux-x86_64 -o "$t" && install -m 700 "$t" /etc/ddnsfw/run && rm -f "$t" && systemctl restart ddnsfw.timer && systemctl start ddnsfw.service
 ```
 
 The interactive installer will prompt for DDNS hostnames and ports, then configure systemd automatically.
@@ -109,8 +109,11 @@ Ports NOT in config are completely unaffected - traffic passes through normally.
 | nft table `ip ddnsfw` already exists | nftables |
 | Both hold DDNS-FW rules | **Refuses to run** (error, exit 1) until one side is removed |
 | Fresh host, `nft` works, no default-deny firewall (ufw/firewalld/`policy drop`) | nftables |
+| iptables present but its state cannot be read (and no nft table) | **Refuses to run**, existing rules untouched |
 | Fresh host, `nft` works but a default-deny firewall is active, iptables available | iptables |
 | Otherwise | iptables |
+
+The choice can be forced with `/etc/ddnsfw/backend` containing `iptables` or `nftables` (default `auto`). A forced backend never overrides one that still holds DDNS-FW rules. Forcing `nftables` is also the way out when iptables is installed but unreadable on a pure-nft host.
 
 Existing installs stay on their backend so that old rules can never keep enforcing stale IPs.
 To move an existing iptables install to nftables, run the removal commands for the iptables chain
