@@ -87,7 +87,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/ddnsfw" "out/ddnsfw-v${VERSION}-linux-${{ matrix.arch }}"
           cp "target/${{ matrix.target }}/release/ddnsfw" "out/ddnsfw-linux-${{ matrix.arch }}"
           ls -l out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ddnsfw-${{ matrix.arch }}
           path: out/*
