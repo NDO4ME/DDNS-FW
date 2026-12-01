@@ -8,7 +8,7 @@ repository = "https://github.com/NDO4ME/DDNS-FW"
 
 [dependencies]
 libc = "0.2"
-ureq = { version = "2", features = ["json"] }
+ureq = { version = "3", features = ["json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
 serde = { version = "1", features = ["derive"] }
