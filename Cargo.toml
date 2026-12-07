@@ -1,6 +1,6 @@
 [package]
 name = "ddnsfw"
-version = "2.4.2"
+version = "2.5.0"
 edition = "2021"
 description = "Ultra-lightweight DDNS-based iptables firewall synchronizer"
 license = "MIT"
@@ -12,6 +12,7 @@ ureq = { version = "2", features = ["json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [profile.release]
 opt-level = "z"      # Optimize for size

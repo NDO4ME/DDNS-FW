@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.5.0
+
+### Fixed
+- If the config file disappears, the timer-run binary exits with an error instead of falling into the interactive setup (which looped forever without a terminal). Closed stdin now aborts the wizard.
+- Config is written atomically (temporary file, fsync, rename) so a partially written file can never be read.
+- nftables crash recovery checks the live ruleset before re-adding a rule (no duplicate rules).
+- Removal-grace counter can no longer overflow; teardown also deletes `stale.cache`.
+
+### Security
+- DNS-over-HTTPS responses are read with a 64 KiB limit.
+- `systemctl` is called by absolute path and its result is checked; installation reports failures instead of printing OK.
+
+### Documentation
+- Added a *Known Limitations* section (IPv4/TCP only, rules not persistent across flushes, existing connections).
+
+
 ## 2.4.2
 
 ### Security

@@ -27,10 +27,10 @@ Automatically updates firewall rules based on dynamic DNS hostnames. Designed fo
 
 | Architecture | Binary | Size | Target Systems |
 |-------------|--------|------|----------------|
-| x86_64 | `ddnsfw-v2.4.2-linux-x86_64` | ~1.9 MB | Most servers, VPS, cloud instances |
-| ARM64 | `ddnsfw-v2.4.2-linux-aarch64` | ~1.6 MB | AWS Graviton, Oracle ARM, Apple Silicon VMs |
-| ARMv7 | `ddnsfw-v2.4.2-linux-armv7` | ~1.3 MB | Raspberry Pi, embedded systems |
-| i686 | `ddnsfw-v2.4.2-linux-i686` | ~1.5 MB | Legacy 32-bit systems |
+| x86_64 | `ddnsfw-v2.5.0-linux-x86_64` | ~1.9 MB | Most servers, VPS, cloud instances |
+| ARM64 | `ddnsfw-v2.5.0-linux-aarch64` | ~1.6 MB | AWS Graviton, Oracle ARM, Apple Silicon VMs |
+| ARMv7 | `ddnsfw-v2.5.0-linux-armv7` | ~1.3 MB | Raspberry Pi, embedded systems |
+| i686 | `ddnsfw-v2.5.0-linux-i686` | ~1.5 MB | Legacy 32-bit systems |
 
 All binaries are statically linked (musl libc) with zero external dependencies.
 
@@ -242,6 +242,12 @@ cargo build --release --target x86_64-unknown-linux-musl
 ```
 
 Cross-compilation requires appropriate linkers (gcc-aarch64-linux-gnu, etc.).
+
+## Known Limitations
+
+- **IPv4 and TCP only.** A managed port stays reachable over IPv6 if the server has a public IPv6 address; protect it separately (e.g. `ip6tables`/`nft` rule or disable IPv6 for that service).
+- **Rules are not persistent.** They are created by the first sync after boot (30 s after boot plus DNS time) and recreated within 2 minutes if something flushes them (`nft flush ruleset`, firewall reloads). Ports are unfiltered in between.
+- Existing connections from a removed IP stay open until closed (the chain has no connection-tracking rule by design).
 
 ## System Requirements
 

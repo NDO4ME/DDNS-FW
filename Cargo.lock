@@ -41,11 +41,12 @@ dependencies = [
 
 [[package]]
 name = "ddnsfw"
-version = "2.4.2"
+version = "2.5.0"
 dependencies = [
  "libc",
  "rustls",
  "serde",
+ "serde_json",
  "ureq",
  "webpki-roots 0.26.11",
 ]

@@ -1,4 +1,4 @@
-//! DDNS Firewall Synchronizer v2.4.2
+//! DDNS Firewall Synchronizer v2.5.0
 //!
 //! Ultra-lightweight, production-grade DDNS-based iptables firewall manager.
 //! Designed for 24/7 critical servers - zero SSH access loss guaranteed.
@@ -68,6 +68,7 @@ const STALE_GRACE_RUNS: u32 = 2;
 /// Existing rules are read up to this many (headroom over MAX_RULES so grace-kept stale
 /// rules beyond the cap stay visible and can still be removed).
 const MAX_TRACKED_RULES: usize = MAX_RULES * 2;
+const MAX_DOH_BYTES: u64 = 65536;   // Max DoH response size read
 const MAX_CHAIN_LINES: usize = 600;  // Max `iptables -S` lines parsed
 
 const IPTABLES_PATHS: &[&str] = &[
@@ -239,6 +240,14 @@ fn parse_ip_port(s: &str) -> Option<(Ipv4Addr, u16)> {
 // ============================================================================
 // Minimal Error Handling
 // ============================================================================
+
+/// Runs systemctl by absolute path (no PATH lookup); true on success.
+fn systemctl(args: &[&str]) -> bool {
+    let Some(bin) = ["/usr/bin/systemctl", "/bin/systemctl"].iter().find(|p| Path::new(p).exists()) else {
+        return false;
+    };
+    Command::new(bin).args(args).output().map(|o| o.status.success()).unwrap_or(false)
+}
 
 fn exit_err(msg: &str) -> ! {
     eprintln!("[ddnsfw] ERROR: {}", msg);
@@ -579,14 +588,14 @@ fn extract_ips(resp: &DnsResponse, hostname: &str) -> Vec<Ipv4Addr> {
 
 fn query_doh_agent(agent: &ureq::Agent, server: &str, hostname: &str) -> Option<DnsResponse> {
     let url = format!("https://{}/resolve?name={}&type=A", server, hostname);
-    agent
+    let resp = agent
         .get(&url)
         .set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         .set("Host", "dns.google")
         .call()
-        .ok()?
-        .into_json()
-        .ok()
+        .ok()?;
+    // Bounded read: a hostile or broken endpoint can never make us buffer unbounded data
+    serde_json::from_reader(std::io::Read::take(resp.into_reader(), MAX_DOH_BYTES)).ok()
 }
 
 fn query_doh(client: &DnsClient, server: &str, hostname: &str) -> Option<DnsResponse> {
@@ -1183,6 +1192,7 @@ enum Backend {
 
 /// Removes DDNS-FW restrictions from BOTH backends (best effort, errors ignored).
 fn teardown_all() {
+    let _ = fs::remove_file(STALE_PATH);
     if let Some(bin) = find_nft() {
         if nft_table_exists(bin) {
             let _ = nft_apply(bin, &format!("delete table ip {}\n", NFT_TABLE));
@@ -1341,6 +1351,14 @@ impl Backend {
         }
     }
 
+    /// Authoritative existence check (one extra listing for nft). Used by crash recovery.
+    fn rule_exists_live(&self, ip: Ipv4Addr, port: u16) -> bool {
+        match *self {
+            Backend::Iptables(bin) => rule_exists(bin, ip, port),
+            Backend::Nft(bin) => nft_rules(bin).iter().any(|r| r.kind == NftKind::Accept(ip, port)),
+        }
+    }
+
     fn add_accept(&self, ip: Ipv4Addr, port: u16) -> bool {
         match *self {
             Backend::Iptables(bin) => add_rule(bin, ip, port),
@@ -1463,7 +1481,7 @@ fn recover_from_crash(fw: &Backend, cache: &mut Cache) {
         CacheState::Adding => {
             if let Some((ip, port)) = cache.pending {
                 println!("[ddnsfw] Recovery: Checking pending add {}:{}", ip, port);
-                if !fw.rule_exists(ip, port) {
+                if !fw.rule_exists_live(ip, port) {
                     println!("[ddnsfw] Recovery: Re-adding rule {}:{}", ip, port);
                     if fw.add_accept(ip, port) {
                         cache.add_rule(ip, port);
@@ -1539,7 +1557,7 @@ fn apply_grace(
     let mut delete = Vec::new();
     let mut next = HashMap::new();
     for &k in stale {
-        let n = prev.get(&k).copied().unwrap_or(0) + 1;
+        let n = prev.get(&k).copied().unwrap_or(0).saturating_add(1);
         if n > grace {
             delete.push(k);
         } else {
@@ -1844,7 +1862,10 @@ fn prompt(msg: &str) -> String {
     print!("{}", msg);
     let _ = io::stdout().flush();
     let mut input = String::new();
-    io::stdin().lock().read_line(&mut input).unwrap_or(0);
+    // EOF (no terminal / Ctrl-D) must never turn the wizard into an endless loop
+    if io::stdin().lock().read_line(&mut input).unwrap_or(0) == 0 {
+        exit_err("No input available (stdin closed)");
+    }
     input.trim().to_string()
 }
 
@@ -1956,13 +1977,19 @@ fn install(entries: Vec<DdnsEntry>) {
     for e in &entries {
         config.push_str(&format!("{}:{}\n", e.hostname, e.port));
     }
-    let file = OpenOptions::new()
+    let config_tmp = format!("{}.tmp", CONFIG_PATH);
+    let written = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
-        .open(CONFIG_PATH);
-    if file.is_err() || file.unwrap().write_all(config.as_bytes()).is_err() {
+        .open(&config_tmp)
+        .and_then(|mut f| {
+            f.write_all(config.as_bytes())?;
+            f.sync_all()
+        })
+        .and_then(|_| fs::rename(&config_tmp, CONFIG_PATH));
+    if written.is_err() {
         exit_err("Failed to write config");
     }
     println!("OK");
@@ -2028,10 +2055,11 @@ WantedBy=timers.target
     println!("OK");
 
     print!("  [8/8] Enabling service... ");
-    let _ = Command::new("systemctl").args(["daemon-reload"]).output();
-    let _ = Command::new("systemctl").args(["enable", "ddnsfw.timer"]).output();
-    let _ = Command::new("systemctl").args(["start", "ddnsfw.timer"]).output();
-    println!("OK");
+    if systemctl(&["daemon-reload"]) && systemctl(&["enable", "ddnsfw.timer"]) && systemctl(&["start", "ddnsfw.timer"]) {
+        println!("OK");
+    } else {
+        println!("FAILED (run: systemctl daemon-reload && systemctl enable --now ddnsfw.timer)");
+    }
 
     println!("\n╔════════════════════════════════════════════════════════════╗");
     println!("║                 Installation Complete!                     ║");
@@ -2049,7 +2077,7 @@ WantedBy=timers.target
     println!("           iptables -L DDNS-FW -n     (iptables)");
 
     println!("\nRunning initial sync...\n");
-    let _ = Command::new("systemctl").args(["start", "ddnsfw.service"]).output();
+    let _ = systemctl(&["start", "ddnsfw.service"]);
 }
 
 // ============================================================================
@@ -2059,6 +2087,11 @@ WantedBy=timers.target
 fn main() {
     if !is_root() {
         exit_err("Must run as root");
+    }
+
+    if is_running_installed() && !Path::new(CONFIG_PATH).exists() {
+        // Started by the timer but the config vanished: never fall into the setup wizard
+        exit_err("Config file is missing - existing firewall rules left untouched");
     }
 
     if is_installed() && is_running_installed() {
