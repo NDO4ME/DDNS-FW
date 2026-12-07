@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.2
+
+### Security
+- Updated `serde_json` to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
+
+### Changed
+- Removed the CI and Dependabot workflows; only the automated `Release` workflow remains.
+
 ## 2.4.1
 
 ### Fixed
@@ -18,7 +26,7 @@
 - **nftables backend:** native nftables (own table `ip ddnsfw`) is used when it works; iptables remains the fallback. Existing iptables installs never switch on their own, a default-deny firewall keeps iptables, and running with both backends populated is refused.
 - **Loopback accept rule:** local traffic is never dropped by the per-port DROP rules.
 - **Removal grace:** an IP is removed only after it was missing from DNS for 3 consecutive runs, so round-robin answers cannot make rules flap.
-- `Release` and `CI` GitHub Actions workflows, Dependabot configuration, unit tests.
+- Automated `Release` GitHub Actions workflow and unit tests.
 
 ### Changed
 - **TLS certificates are now verified** (bundled web PKI roots). If the system clock is wrong (e.g. right after boot, before NTP can work), the certificate is re-verified as of its own validity period, so chain, name and signature checks still apply.

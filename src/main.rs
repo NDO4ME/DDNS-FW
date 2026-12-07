@@ -1,4 +1,4 @@
-//! DDNS Firewall Synchronizer v2.4.1
+//! DDNS Firewall Synchronizer v2.4.2
 //!
 //! Ultra-lightweight, production-grade DDNS-based iptables firewall manager.
 //! Designed for 24/7 critical servers - zero SSH access loss guaranteed.

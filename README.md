@@ -27,10 +27,10 @@ Automatically updates firewall rules based on dynamic DNS hostnames. Designed fo
 
 | Architecture | Binary | Size | Target Systems |
 |-------------|--------|------|----------------|
-| x86_64 | `ddnsfw-v2.4.1-linux-x86_64` | ~1.9 MB | Most servers, VPS, cloud instances |
-| ARM64 | `ddnsfw-v2.4.1-linux-aarch64` | ~1.6 MB | AWS Graviton, Oracle ARM, Apple Silicon VMs |
-| ARMv7 | `ddnsfw-v2.4.1-linux-armv7` | ~1.3 MB | Raspberry Pi, embedded systems |
-| i686 | `ddnsfw-v2.4.1-linux-i686` | ~1.5 MB | Legacy 32-bit systems |
+| x86_64 | `ddnsfw-v2.4.2-linux-x86_64` | ~1.9 MB | Most servers, VPS, cloud instances |
+| ARM64 | `ddnsfw-v2.4.2-linux-aarch64` | ~1.6 MB | AWS Graviton, Oracle ARM, Apple Silicon VMs |
+| ARMv7 | `ddnsfw-v2.4.2-linux-armv7` | ~1.3 MB | Raspberry Pi, embedded systems |
+| i686 | `ddnsfw-v2.4.2-linux-i686` | ~1.5 MB | Legacy 32-bit systems |
 
 All binaries are statically linked (musl libc) with zero external dependencies.
 
